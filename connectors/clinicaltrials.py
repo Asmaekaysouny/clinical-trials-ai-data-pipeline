@@ -76,47 +76,54 @@ def ecrire_watermark(date_maj):
     FICHIER_WATERMARK.write_text(json.dumps({"last_update_date": date_maj}))
 
 
-params = {
-    "query.term": '"artificial intelligence" OR "machine learning" OR "deep learning"',
-    "pageSize": 1000,
-}
+def extraire_essais(watermark):
+    params = {
+        "query.term": '"artificial intelligence" OR "machine learning" OR "deep learning"',
+        "pageSize": 1000,
+    }
 
-watermark = lire_watermark()
-if watermark is None:
-    print("Aucun watermark : chargement complet (backfill)")
-else:
-    debut = date.fromisoformat(watermark) - timedelta(days=MARGE_JOURS)
-    params["filter.advanced"] = f"AREA[LastUpdatePostDate]RANGE[{debut},MAX]"
-    print(f"Watermark trouvé ({watermark}) : essais mis à jour depuis le {debut}")
+    if watermark is None:
+        print("Aucun watermark : chargement complet (backfill)")
+    else:
+        debut = date.fromisoformat(watermark) - timedelta(days=MARGE_JOURS)
+        params["filter.advanced"] = f"AREA[LastUpdatePostDate]RANGE[{debut},MAX]"
+        print(f"Watermark trouvé ({watermark}) : essais mis à jour depuis le {debut}")
 
-tous_les_essais = []
-numero_page = 0
+    tous_les_essais = []
+    numero_page = 0
 
-while True:
-    numero_page += 1
-    donnees = appeler_api(params)
+    while True:
+        numero_page += 1
+        donnees = appeler_api(params)
 
-    essais = donnees["studies"]
-    tous_les_essais.extend(essais)
-    print(f"Page {numero_page} : {len(essais)} essais (total : {len(tous_les_essais)})")
+        essais = donnees["studies"]
+        tous_les_essais.extend(essais)
+        print(f"Page {numero_page} : {len(essais)} essais (total : {len(tous_les_essais)})")
 
-    token = donnees.get("nextPageToken")
-    if token is None:
-        break
+        token = donnees.get("nextPageToken")
+        if token is None:
+            break
 
-    params["pageToken"] = token
-    time.sleep(1)
+        params["pageToken"] = token
+        time.sleep(1)
 
-print(f"Terminé : {len(tous_les_essais)} essais récupérés en {numero_page} pages")
+    print(f"Terminé : {len(tous_les_essais)} essais récupérés en {numero_page} pages")
+    return [transformer_essai(essai) for essai in tous_les_essais]
 
-messages = [transformer_essai(essai) for essai in tous_les_essais]
 
-dates = [m["last_update_date"] for m in messages if m["last_update_date"]]
-if dates:
-    nouveau_watermark = max(dates)
-    ecrire_watermark(nouveau_watermark)
-    print(f"Nouveau watermark enregistré : {nouveau_watermark}")
-    print("Exemple de message :")
-    print(messages[0])
-else:
-    print("Aucun nouvel essai : watermark inchangé")
+def calculer_watermark(messages):
+    dates = [m["last_update_date"] for m in messages if m["last_update_date"]]
+    if not dates:
+        return None
+    return max(dates)
+
+
+if __name__ == "__main__":
+    # Lancé seul, le connecteur sert de test : il affiche les essais
+    # mais n'écrit pas le watermark (c'est le producer qui le fait,
+    # une fois les messages bien envoyés dans Kafka).
+    messages = extraire_essais(lire_watermark())
+    print(f"Watermark calculé (non enregistré) : {calculer_watermark(messages)}")
+    if messages:
+        print("Exemple de message :")
+        print(messages[0])
