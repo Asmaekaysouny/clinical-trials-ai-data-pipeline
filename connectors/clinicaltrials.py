@@ -1,0 +1,122 @@
+import json
+import time
+from datetime import date, timedelta
+from pathlib import Path
+
+import requests
+
+URL = "https://clinicaltrials.gov/api/v2/studies"
+
+NB_TENTATIVES_MAX = 5
+CODES_A_REESSAYER = {429, 500, 502, 503, 504}
+
+FICHIER_WATERMARK = Path("data/watermark.json")
+MARGE_JOURS = 1
+
+
+def transformer_essai(essai):
+    protocole = essai.get("protocolSection", {})
+
+    identification = protocole.get("identificationModule", {})
+    statut = protocole.get("statusModule", {})
+    design = protocole.get("designModule", {})
+    conditions = protocole.get("conditionsModule", {})
+    promoteur = protocole.get("sponsorCollaboratorsModule", {}).get("leadSponsor", {})
+    lieux = protocole.get("contactsLocationsModule", {}).get("locations", [])
+
+    pays = sorted({lieu.get("country") for lieu in lieux if lieu.get("country")})
+
+    return {
+        "nct_id": identification.get("nctId"),
+        "title": identification.get("briefTitle"),
+        "overall_status": statut.get("overallStatus"),
+        "study_type": design.get("studyType"),
+        "phases": design.get("phases", []),
+        "conditions": conditions.get("conditions", []),
+        "lead_sponsor_name": promoteur.get("name"),
+        "lead_sponsor_class": promoteur.get("class"),
+        "countries": pays,
+        "enrollment_count": design.get("enrollmentInfo", {}).get("count"),
+        "start_date": statut.get("startDateStruct", {}).get("date"),
+        "first_post_date": statut.get("studyFirstPostDateStruct", {}).get("date"),
+        "last_update_date": statut.get("lastUpdatePostDateStruct", {}).get("date"),
+        "has_results": essai.get("hasResults", False),
+    }
+
+def appeler_api(params):
+    for tentative in range(1, NB_TENTATIVES_MAX + 1):
+        try:
+            response = requests.get(URL, params=params, timeout=30)
+        except (requests.Timeout, requests.ConnectionError) as erreur:
+            print(f"Tentative {tentative} : problème réseau ({erreur.__class__.__name__})")
+        else:
+            if response.status_code == 200:
+                return response.json()
+            if response.status_code not in CODES_A_REESSAYER:
+                response.raise_for_status()
+            print(f"Tentative {tentative} : erreur HTTP {response.status_code}")
+
+        if tentative < NB_TENTATIVES_MAX:
+            pause = 2 ** tentative
+            print(f"Nouvel essai dans {pause} s...")
+            time.sleep(pause)
+
+    raise RuntimeError(f"Échec après {NB_TENTATIVES_MAX} tentatives")
+
+
+def lire_watermark():
+    if not FICHIER_WATERMARK.exists():
+        return None
+    contenu = json.loads(FICHIER_WATERMARK.read_text())
+    return contenu["last_update_date"]
+
+
+def ecrire_watermark(date_maj):
+    FICHIER_WATERMARK.parent.mkdir(parents=True, exist_ok=True)
+    FICHIER_WATERMARK.write_text(json.dumps({"last_update_date": date_maj}))
+
+
+params = {
+    "query.term": '"artificial intelligence" OR "machine learning" OR "deep learning"',
+    "pageSize": 1000,
+}
+
+watermark = lire_watermark()
+if watermark is None:
+    print("Aucun watermark : chargement complet (backfill)")
+else:
+    debut = date.fromisoformat(watermark) - timedelta(days=MARGE_JOURS)
+    params["filter.advanced"] = f"AREA[LastUpdatePostDate]RANGE[{debut},MAX]"
+    print(f"Watermark trouvé ({watermark}) : essais mis à jour depuis le {debut}")
+
+tous_les_essais = []
+numero_page = 0
+
+while True:
+    numero_page += 1
+    donnees = appeler_api(params)
+
+    essais = donnees["studies"]
+    tous_les_essais.extend(essais)
+    print(f"Page {numero_page} : {len(essais)} essais (total : {len(tous_les_essais)})")
+
+    token = donnees.get("nextPageToken")
+    if token is None:
+        break
+
+    params["pageToken"] = token
+    time.sleep(1)
+
+print(f"Terminé : {len(tous_les_essais)} essais récupérés en {numero_page} pages")
+
+messages = [transformer_essai(essai) for essai in tous_les_essais]
+
+dates = [m["last_update_date"] for m in messages if m["last_update_date"]]
+if dates:
+    nouveau_watermark = max(dates)
+    ecrire_watermark(nouveau_watermark)
+    print(f"Nouveau watermark enregistré : {nouveau_watermark}")
+    print("Exemple de message :")
+    print(messages[0])
+else:
+    print("Aucun nouvel essai : watermark inchangé")
