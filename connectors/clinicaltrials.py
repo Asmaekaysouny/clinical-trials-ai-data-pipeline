@@ -12,6 +12,8 @@ CODES_A_REESSAYER = {429, 500, 502, 503, 504}
 
 FICHIER_WATERMARK = Path("data/watermark.json")
 MARGE_JOURS = 1
+MOTS_CLES = '"artificial intelligence" OR "machine learning" OR "deep learning"'
+TAILLE_PAGE = 1000
 
 
 def transformer_essai(essai):
@@ -76,10 +78,10 @@ def ecrire_watermark(date_maj):
     FICHIER_WATERMARK.write_text(json.dumps({"last_update_date": date_maj}))
 
 
-def extraire_essais(watermark):
+def extraire_essais(watermark, mots_cles=MOTS_CLES):
     params = {
-        "query.term": '"artificial intelligence" OR "machine learning" OR "deep learning"',
-        "pageSize": 1000,
+        "query.term": mots_cles,
+        "pageSize" : TAILLE_PAGE, 
     }
 
     if watermark is None:
