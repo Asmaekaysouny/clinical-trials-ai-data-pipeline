@@ -24,6 +24,30 @@ def load_validator() -> Draft202012Validator:
     )
 
 
+def error_field(error) -> str:
+    """Retourne le nom du champ concerné par une erreur de validation."""
+    path = ".".join(str(part) for part in error.absolute_path)
+
+    if path:
+        return path
+
+    # Champ obligatoire absent : l'erreur porte sur l'objet entier,
+    # le nom du champ se trouve dans le message ("'title' is a required property").
+    if error.validator == "required":
+        for name in error.validator_value:
+            if error.message.startswith(repr(name)):
+                return name
+
+    # Champ non prévu par le schéma (additionalProperties: false).
+    if error.validator == "additionalProperties" and isinstance(error.instance, dict):
+        allowed = error.schema.get("properties", {})
+        extra = sorted(name for name in error.instance if name not in allowed)
+        if extra:
+            return ",".join(extra)
+
+    return "message"
+
+
 def validate_study(study: dict) -> list[str]:
     """Retourne la liste des erreurs de validation d'un essai."""
     validator = load_validator()
@@ -33,8 +57,4 @@ def validate_study(study: dict) -> list[str]:
         key=lambda error: list(error.absolute_path),
     )
 
-    return [
-        f"{'.'.join(str(part) for part in error.absolute_path) or 'message'}: "
-        f"{error.message}"
-        for error in errors
-    ]
+    return [f"{error_field(error)}: {error.message}" for error in errors]

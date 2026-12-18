@@ -40,3 +40,21 @@ def test_invalid_study_type():
     errors = validate_study(study)
 
     assert any("study_type" in error for error in errors)
+
+
+def test_missing_field_error_names_the_field():
+    study = valid_study()
+    del study["title"]
+
+    errors = validate_study(study)
+
+    assert errors[0].startswith("title: ")
+
+
+def test_unexpected_field_error_names_the_field():
+    study = valid_study()
+    study["unknown_field"] = "x"
+
+    errors = validate_study(study)
+
+    assert errors[0].startswith("unknown_field: ")

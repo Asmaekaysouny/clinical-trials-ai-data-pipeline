@@ -63,3 +63,17 @@ def test_empty_message_goes_to_dlq():
 
     assert topic == TOPIC_DLQ
     assert result["error_type"] == "ValueError"
+
+
+def test_dlq_error_field_is_the_missing_field():
+    study = valid_message()
+    del study["title"]
+
+    raw = json.dumps(study).encode("utf-8")
+
+    topic, key, value = process_message(raw)
+
+    result = json.loads(value.decode("utf-8"))
+
+    assert topic == TOPIC_DLQ
+    assert result["error_field"] == "title"
