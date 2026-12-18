@@ -140,3 +140,43 @@ def test_upsert_missing_title_raises_integrity_error(connection):
 
     with pytest.raises(psycopg.IntegrityError):
         upsert_study(connection, study)
+
+
+class IdleConsumer:
+    """Faux consommateur Kafka : aucun message disponible."""
+
+    def __init__(self):
+        self.closed = False
+
+    def subscribe(self, topics):
+        pass
+
+    def poll(self, timeout):
+        return None
+
+    def close(self):
+        self.closed = True
+
+
+class DummyProducer:
+    def flush(self, timeout=None):
+        return 0
+
+
+class DummyConnection:
+    def close(self):
+        pass
+
+
+def test_run_loader_stops_when_idle(monkeypatch):
+    import src.storage.loader as module
+
+    consumer = IdleConsumer()
+    monkeypatch.setattr(module, "create_consumer", lambda: consumer)
+    monkeypatch.setattr(module, "create_producer", DummyProducer)
+    monkeypatch.setattr(module.psycopg, "connect", lambda *args, **kwargs: DummyConnection())
+
+    processed = module.run_loader(max_idle_seconds=0.5)
+
+    assert processed == 0
+    assert consumer.closed

@@ -77,3 +77,37 @@ def test_dlq_error_field_is_the_missing_field():
 
     assert topic == TOPIC_DLQ
     assert result["error_field"] == "title"
+
+
+class IdleConsumer:
+    """Faux consommateur Kafka : aucun message disponible."""
+
+    def __init__(self):
+        self.closed = False
+
+    def subscribe(self, topics):
+        pass
+
+    def poll(self, timeout):
+        return None
+
+    def close(self):
+        self.closed = True
+
+
+class DummyProducer:
+    def flush(self, timeout=None):
+        return 0
+
+
+def test_run_consumer_stops_when_idle(monkeypatch):
+    import src.consumer.consumer as module
+
+    consumer = IdleConsumer()
+    monkeypatch.setattr(module, "create_consumer", lambda: consumer)
+    monkeypatch.setattr(module, "create_producer", DummyProducer)
+
+    processed = module.run_consumer(max_idle_seconds=0.5)
+
+    assert processed == 0
+    assert consumer.closed

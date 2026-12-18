@@ -6,9 +6,12 @@ L'offset Kafka n'est commité qu'après le commit en base : en cas de panne,
 le message est relu, et l'upsert évite les doublons.
 """
 
+from __future__ import annotations
+
 import json
 import logging
 import os
+import time
 import uuid
 from datetime import date, datetime, timezone
 
@@ -187,7 +190,14 @@ def handle_message(connection, producer, message):
         logger.error("Message envoyé vers %s : %s", TOPIC_DLQ, error)
 
 
-def run_loader():
+def run_loader(max_idle_seconds=None):
+    """Charge les messages de ct.studies.valid dans PostgreSQL.
+
+    Sans max_idle_seconds : tourne en continu (arrêt par Ctrl+C).
+    Avec max_idle_seconds : s'arrête après ce délai sans nouveau message
+    (utilisé par Airflow, où une tâche doit se terminer).
+    Retourne le nombre de messages traités.
+    """
     consumer = create_consumer()
     producer = create_producer()
     connection = psycopg.connect(get_conninfo())
@@ -195,12 +205,20 @@ def run_loader():
     consumer.subscribe([TOPIC_VALID])
     logger.info("Chargeur démarré sur %s", TOPIC_VALID)
 
+    processed = 0
+    last_message_at = time.monotonic()
+
     try:
         while True:
             message = consumer.poll(1.0)
 
             if message is None:
+                if max_idle_seconds and time.monotonic() - last_message_at > max_idle_seconds:
+                    logger.info("Plus de message depuis %s s, arrêt.", max_idle_seconds)
+                    break
                 continue
+
+            last_message_at = time.monotonic()
 
             if message.error():
                 logger.error("Erreur Kafka : %s", message.error())
@@ -208,6 +226,7 @@ def run_loader():
 
             handle_message(connection, producer, message)
             consumer.commit(message=message, asynchronous=False)
+            processed += 1
 
     except KeyboardInterrupt:
         logger.info("Arrêt demandé.")
@@ -216,6 +235,9 @@ def run_loader():
         consumer.close()
         producer.flush()
         connection.close()
+
+    logger.info("%s messages traités.", processed)
+    return processed
 
 
 if __name__ == "__main__":

@@ -1,5 +1,8 @@
+from __future__ import annotations
+
 import json
 import logging
+import time
 import uuid
 from datetime import datetime, timezone
 
@@ -122,7 +125,14 @@ def send_and_confirm(producer, topic, key, value):
         raise RuntimeError(errors[0])
 
 
-def run_consumer():
+def run_consumer(max_idle_seconds=None):
+    """Valide les messages de ct.studies.raw et les route vers valid ou DLQ.
+
+    Sans max_idle_seconds : tourne en continu (arrêt par Ctrl+C).
+    Avec max_idle_seconds : s'arrête après ce délai sans nouveau message
+    (utilisé par Airflow, où une tâche doit se terminer).
+    Retourne le nombre de messages traités.
+    """
     consumer = create_consumer()
     producer = create_producer()
 
@@ -130,12 +140,20 @@ def run_consumer():
 
     logger.info("Consommateur démarré sur %s", TOPIC_RAW)
 
+    processed = 0
+    last_message_at = time.monotonic()
+
     try:
         while True:
             message = consumer.poll(1.0)
 
             if message is None:
+                if max_idle_seconds and time.monotonic() - last_message_at > max_idle_seconds:
+                    logger.info("Plus de message depuis %s s, arrêt.", max_idle_seconds)
+                    break
                 continue
+
+            last_message_at = time.monotonic()
 
             if message.error():
                 logger.error("Erreur Kafka : %s", message.error())
@@ -151,6 +169,7 @@ def run_consumer():
             )
 
             logger.info("Message envoyé vers %s", topic)
+            processed += 1
 
     except KeyboardInterrupt:
         logger.info("Arrêt demandé.")
@@ -158,6 +177,9 @@ def run_consumer():
     finally:
         consumer.close()
         producer.flush()
+
+    logger.info("%s messages traités.", processed)
+    return processed
 
 
 if __name__ == "__main__":
