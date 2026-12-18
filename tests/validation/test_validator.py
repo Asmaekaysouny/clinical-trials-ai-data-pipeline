@@ -1,0 +1,42 @@
+﻿from src.validation.validator import validate_study
+
+
+def valid_study():
+    return {
+        "nct_id": "NCT07959458",
+        "title": "AI Clinical Trial",
+        "overall_status": "RECRUITING",
+        "study_type": "OBSERVATIONAL",
+        "last_update_date": "2026-11-25",
+           }
+
+
+def test_valid_study():
+    assert validate_study(valid_study()) == []
+
+
+def test_missing_title():
+    study = valid_study()
+    del study["title"]
+
+    errors = validate_study(study)
+
+    assert any("title" in error for error in errors)
+
+
+def test_invalid_nct_id():
+    study = valid_study()
+    study["nct_id"] = "INVALID123"
+
+    errors = validate_study(study)
+
+    assert any("nct_id" in error for error in errors)
+
+
+def test_invalid_study_type():
+    study = valid_study()
+    study["study_type"] = "UNKNOWN_TYPE"
+
+    errors = validate_study(study)
+
+    assert any("study_type" in error for error in errors)

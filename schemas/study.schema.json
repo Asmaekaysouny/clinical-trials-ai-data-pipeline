@@ -1,0 +1,77 @@
+﻿
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Clinical Trial Study",
+  "description": "Contrat des messages d'essais cliniques issus de ClinicalTrials.gov",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "nct_id",
+    "title",
+    "overall_status",
+    "study_type",
+    "last_update_date"
+  ],
+  "properties": {
+    "nct_id": {
+      "type": "string",
+      "pattern": "^NCT[0-9]{8}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "overall_status": {
+      "type": "string",
+      "minLength": 1
+    },
+    "study_type": {
+      "type": "string",
+      "enum": [
+        "INTERVENTIONAL",
+        "OBSERVATIONAL",
+        "EXPANDED_ACCESS"
+      ]
+    },
+    "phases": {
+      "type": "array",
+      "items": {"type": "string"},
+      "uniqueItems": true
+    },
+    "conditions": {
+      "type": "array",
+      "items": {"type": "string"},
+      "uniqueItems": true
+    },
+    "lead_sponsor_name": {
+      "type": ["string", "null"]
+    },
+    "lead_sponsor_class": {
+      "type": ["string", "null"]
+    },
+    "countries": {
+      "type": "array",
+      "items": {"type": "string"},
+      "uniqueItems": true
+    },
+    "enrollment_count": {
+      "type": ["integer", "null"],
+      "minimum": 0
+    },
+    "start_date": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$"
+    },
+    "first_post_date": {
+      "type": ["string", "null"],
+      "format": "date"
+    },
+    "last_update_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "has_results": {
+      "type": "boolean"
+    }
+  }
+}
