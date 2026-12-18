@@ -53,8 +53,30 @@ services:
     depends_on:
       - kafka
     command: standalone
- 
+
+  postgres:
+    image: postgres:16
+    hostname: postgres
+    container_name: postgres
+    ports:
+      # 5433 côté PC : le port 5432 est souvent déjà pris par un autre Postgres local
+      - "5433:5432"
+    environment:
+      POSTGRES_DB: clinical_trials
+      POSTGRES_USER: clinical
+      POSTGRES_PASSWORD: clinical
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # Scripts SQL exécutés au premier démarrage (volume vide uniquement)
+      - ./sql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clinical -d clinical_trials"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
 volumes: 
   kafka_data: 
   airflow_data:
+  postgres_data:
 
