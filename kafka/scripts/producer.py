@@ -1,4 +1,5 @@
 import json
+import logging
 from collections import Counter
 
 from confluent_kafka import Producer
@@ -11,6 +12,8 @@ from connectors.clinicaltrials import (
 )
 from kafka.scripts.config import BOOTSTRAP_SERVERS, TOPIC_RAW
 from kafka.scripts.create_topics import creer_topics
+
+logger = logging.getLogger("producer")
 
 
 def creer_producer():
@@ -46,9 +49,9 @@ def envoyer_messages(messages):
     if erreurs:
         raise RuntimeError(f"{len(erreurs)} messages non livrés, ex. : {erreurs[0]}")
 
-    print(f"{sum(partitions.values())} messages envoyés dans {TOPIC_RAW}")
+    logger.info(f"{sum(partitions.values())} messages envoyés dans {TOPIC_RAW}")
     for partition in sorted(partitions):
-        print(f"  partition {partition} : {partitions[partition]} messages")
+        logger.info(f"  partition {partition} : {partitions[partition]} messages")
 
 
 def main():
@@ -56,7 +59,7 @@ def main():
 
     messages = extraire_essais(lire_watermark())
     if not messages:
-        print("Aucun nouvel essai : rien à envoyer, watermark inchangé")
+        logger.info("Aucun nouvel essai : rien à envoyer, watermark inchangé")
         return
 
     envoyer_messages(messages)
@@ -65,8 +68,9 @@ def main():
     nouveau_watermark = calculer_watermark(messages)
     if nouveau_watermark:
         ecrire_watermark(nouveau_watermark)
-        print(f"Nouveau watermark enregistré : {nouveau_watermark}")
+        logger.info(f"Nouveau watermark enregistré : {nouveau_watermark}")
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
     main()

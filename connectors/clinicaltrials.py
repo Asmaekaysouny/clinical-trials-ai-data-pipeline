@@ -1,9 +1,12 @@
 import json
+import logging
 import time
 from datetime import date, timedelta
 from pathlib import Path
 
 import requests
+
+logger = logging.getLogger("connecteur")
 
 URL = "https://clinicaltrials.gov/api/v2/studies"
 
@@ -50,19 +53,20 @@ def appeler_api(params):
         try:
             response = requests.get(URL, params=params, timeout=30)
         except (requests.Timeout, requests.ConnectionError) as erreur:
-            print(f"Tentative {tentative} : problème réseau ({erreur.__class__.__name__})")
+            logger.warning(f"Tentative {tentative} : problème réseau ({erreur.__class__.__name__})")
         else:
             if response.status_code == 200:
                 return response.json()
             if response.status_code not in CODES_A_REESSAYER:
                 response.raise_for_status()
-            print(f"Tentative {tentative} : erreur HTTP {response.status_code}")
+            logger.warning(f"Tentative {tentative} : erreur HTTP {response.status_code}")
 
         if tentative < NB_TENTATIVES_MAX:
             pause = 2 ** tentative
-            print(f"Nouvel essai dans {pause} s...")
+            logger.warning(f"Nouvel essai dans {pause} s...")
             time.sleep(pause)
 
+    logger.error(f"Abandon après {NB_TENTATIVES_MAX} tentatives")
     raise RuntimeError(f"Échec après {NB_TENTATIVES_MAX} tentatives")
 
 
@@ -85,11 +89,11 @@ def extraire_essais(watermark, mots_cles=MOTS_CLES):
     }
 
     if watermark is None:
-        print("Aucun watermark : chargement complet (backfill)")
+        logger.info("Aucun watermark : chargement complet (backfill)")
     else:
         debut = date.fromisoformat(watermark) - timedelta(days=MARGE_JOURS)
         params["filter.advanced"] = f"AREA[LastUpdatePostDate]RANGE[{debut},MAX]"
-        print(f"Watermark trouvé ({watermark}) : essais mis à jour depuis le {debut}")
+        logger.info(f"Watermark trouvé ({watermark}) : essais mis à jour depuis le {debut}")
 
     tous_les_essais = []
     numero_page = 0
@@ -100,7 +104,7 @@ def extraire_essais(watermark, mots_cles=MOTS_CLES):
 
         essais = donnees["studies"]
         tous_les_essais.extend(essais)
-        print(f"Page {numero_page} : {len(essais)} essais (total : {len(tous_les_essais)})")
+        logger.info(f"Page {numero_page} : {len(essais)} essais (total : {len(tous_les_essais)})")
 
         token = donnees.get("nextPageToken")
         if token is None:
@@ -109,7 +113,7 @@ def extraire_essais(watermark, mots_cles=MOTS_CLES):
         params["pageToken"] = token
         time.sleep(1)
 
-    print(f"Terminé : {len(tous_les_essais)} essais récupérés en {numero_page} pages")
+    logger.info(f"Terminé : {len(tous_les_essais)} essais récupérés en {numero_page} pages")
     return [transformer_essai(essai) for essai in tous_les_essais]
 
 
@@ -124,6 +128,7 @@ if __name__ == "__main__":
     # Lancé seul, le connecteur sert de test : il affiche les essais
     # mais n'écrit pas le watermark (c'est le producer qui le fait,
     # une fois les messages bien envoyés dans Kafka).
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
     messages = extraire_essais(lire_watermark())
     print(f"Watermark calculé (non enregistré) : {calculer_watermark(messages)}")
     if messages:

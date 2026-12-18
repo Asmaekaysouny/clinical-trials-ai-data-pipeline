@@ -1,6 +1,10 @@
+import logging
+
 from confluent_kafka.admin import AdminClient, NewTopic
 
 from kafka.scripts.config import BOOTSTRAP_SERVERS, REPLICATION_FACTOR, TOPICS
+
+logger = logging.getLogger("create_topics")
 
 
 def creer_topics():
@@ -14,14 +18,15 @@ def creer_topics():
     ]
 
     if not a_creer:
-        print("Tous les topics existent déjà")
+        logger.info("Tous les topics existent déjà")
         return
 
     resultats = admin.create_topics(a_creer)
     for nom, futur in resultats.items():
         futur.result()  # lève une erreur si la création a échoué
-        print(f"Topic créé : {nom} ({TOPICS[nom]} partitions)")
+        logger.info(f"Topic créé : {nom} ({TOPICS[nom]} partitions)")
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
     creer_topics()
