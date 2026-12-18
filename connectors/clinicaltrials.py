@@ -10,7 +10,7 @@ URL = "https://clinicaltrials.gov/api/v2/studies"
 NB_TENTATIVES_MAX = 5
 CODES_A_REESSAYER = {429, 500, 502, 503, 504}
 
-FICHIER_WATERMARK = Path("data/watermark.json")
+FICHIER_WATERMARK = Path(__file__).resolve().parent.parent / "data" / "watermark.json"
 MARGE_JOURS = 1
 MOTS_CLES = '"artificial intelligence" OR "machine learning" OR "deep learning"'
 TAILLE_PAGE = 1000
