@@ -1,0 +1,164 @@
+import json
+import logging
+import uuid
+from datetime import datetime, timezone
+
+from confluent_kafka import Consumer, Producer
+
+from kafka.scripts.config import (
+    BOOTSTRAP_SERVERS,
+    TOPIC_RAW,
+    TOPIC_VALID,
+    TOPIC_DLQ,
+)
+from src.common.normalizer import normalize_study
+from src.validation.validator import validate_study
+
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+
+def create_consumer():
+    return Consumer({
+        "bootstrap.servers": BOOTSTRAP_SERVERS,
+        "group.id": "clinical-trials-validator",
+        "auto.offset.reset": "earliest",
+        "enable.auto.commit": False,
+    })
+
+
+def create_producer():
+    return Producer({
+        "bootstrap.servers": BOOTSTRAP_SERVERS,
+        "enable.idempotence": True,
+        "acks": "all",
+    })
+
+
+def process_message(raw_value):
+    """Normalise, valide et prépare le message pour Kafka."""
+
+    correlation_id = str(uuid.uuid4())
+    original_message = None
+    study = None
+
+    try:
+        if raw_value is None:
+            raise ValueError("Message Kafka sans contenu.")
+
+        original_message = raw_value.decode("utf-8")
+        study = json.loads(original_message)
+
+        if not isinstance(study, dict):
+            raise ValueError("Le message JSON doit être un objet.")
+
+        study = normalize_study(study)
+        errors = validate_study(study)
+
+        if errors:
+            error_type = "ValidationError"
+            error_message = "; ".join(errors)
+            error_field = errors[0].split(":")[0]
+
+            raise ValueError(error_message)
+
+        return (
+            TOPIC_VALID,
+            study["nct_id"],
+            json.dumps(study, ensure_ascii=False).encode("utf-8"),
+        )
+
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
+
+        if raw_value is not None and original_message is None:
+            original_message = raw_value.decode("utf-8", errors="replace")
+
+        error_type = locals().get("error_type", type(error).__name__)
+        error_message = locals().get("error_message", str(error))
+        error_field = locals().get("error_field")
+
+        nct_id = study.get("nct_id") if isinstance(study, dict) else None
+        key = nct_id if isinstance(nct_id, str) and nct_id else correlation_id
+
+        dlq_message = {
+            "original_message": original_message,
+            "error_type": error_type,
+            "error_message": error_message,
+            "error_field": error_field,
+            "failed_at": datetime.now(timezone.utc).isoformat(),
+            "correlation_id": correlation_id,
+        }
+
+        return (
+            TOPIC_DLQ,
+            key,
+            json.dumps(dlq_message, ensure_ascii=False).encode("utf-8"),
+        )
+
+
+def send_and_confirm(producer, topic, key, value):
+    """Attend la confirmation de livraison par Kafka."""
+
+    errors = []
+
+    def delivery_callback(error, message):
+        if error is not None:
+            errors.append(str(error))
+
+    producer.produce(
+        topic,
+        key=key,
+        value=value,
+        on_delivery=delivery_callback,
+    )
+
+    remaining = producer.flush(timeout=30)
+
+    if remaining > 0:
+        raise RuntimeError("Délai dépassé lors de l'envoi Kafka.")
+
+    if errors:
+        raise RuntimeError(errors[0])
+
+
+def run_consumer():
+    consumer = create_consumer()
+    producer = create_producer()
+
+    consumer.subscribe([TOPIC_RAW])
+
+    logger.info("Consommateur démarré sur %s", TOPIC_RAW)
+
+    try:
+        while True:
+            message = consumer.poll(1.0)
+
+            if message is None:
+                continue
+
+            if message.error():
+                logger.error("Erreur Kafka : %s", message.error())
+                continue
+
+            topic, key, value = process_message(message.value())
+
+            send_and_confirm(producer, topic, key, value)
+
+            consumer.commit(
+                message=message,
+                asynchronous=False,
+            )
+
+            logger.info("Message envoyé vers %s", topic)
+
+    except KeyboardInterrupt:
+        logger.info("Arrêt demandé.")
+
+    finally:
+        consumer.close()
+        producer.flush()
+
+
+if __name__ == "__main__":
+    run_consumer()
