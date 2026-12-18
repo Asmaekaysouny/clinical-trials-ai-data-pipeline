@@ -58,3 +58,21 @@ def test_unexpected_field_error_names_the_field():
     errors = validate_study(study)
 
     assert errors[0].startswith("unknown_field: ")
+
+
+def test_traceability_fields_are_accepted():
+    study = valid_study()
+    study["correlation_id"] = "run-123"
+    study["extracted_at"] = "2026-12-18T14:36:57+00:00"
+    study["source"] = "clinicaltrials.gov"
+
+    assert validate_study(study) == []
+
+
+def test_invalid_extracted_at_is_rejected():
+    study = valid_study()
+    study["extracted_at"] = "hier midi"
+
+    errors = validate_study(study)
+
+    assert errors[0].startswith("extracted_at: ")

@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import logging
 import time
-import uuid
 from datetime import datetime, timezone
 
 from confluent_kafka import Consumer, Producer
@@ -14,6 +13,7 @@ from kafka.scripts.config import (
     TOPIC_VALID,
     TOPIC_DLQ,
 )
+from src.common.correlation import correlation_id_from
 from src.common.normalizer import normalize_study
 from src.validation.validator import validate_study
 
@@ -42,7 +42,6 @@ def create_producer():
 def process_message(raw_value):
     """Normalise, valide et prépare le message pour Kafka."""
 
-    correlation_id = str(uuid.uuid4())
     original_message = None
     study = None
 
@@ -80,6 +79,9 @@ def process_message(raw_value):
         error_type = locals().get("error_type", type(error).__name__)
         error_message = locals().get("error_message", str(error))
         error_field = locals().get("error_field")
+
+        # Même identifiant que le reste du run (repli : un nouvel uuid)
+        correlation_id = correlation_id_from(study)
 
         nct_id = study.get("nct_id") if isinstance(study, dict) else None
         key = nct_id if isinstance(nct_id, str) and nct_id else correlation_id
@@ -168,7 +170,12 @@ def run_consumer(max_idle_seconds=None):
                 asynchronous=False,
             )
 
-            logger.info("Message envoyé vers %s", topic)
+            logger.info(
+                "[%s] %s → %s",
+                json.loads(value).get("correlation_id"),
+                key,
+                topic,
+            )
             processed += 1
 
     except KeyboardInterrupt:

@@ -12,13 +12,13 @@ import json
 import logging
 import os
 import time
-import uuid
 from datetime import date, datetime, timezone
 
 import psycopg
 from confluent_kafka import Consumer, Producer
 
 from kafka.scripts.config import BOOTSTRAP_SERVERS, TOPIC_DLQ, TOPIC_VALID
+from src.common.correlation import correlation_id_from_bytes
 
 
 logging.basicConfig(level=logging.INFO)
@@ -40,9 +40,13 @@ COLUMNS = (
     "first_post_date",
     "last_update_date",
     "has_results",
+    # Traçabilité : exécution du DAG et date d'extraction d'où vient la ligne
+    "correlation_id",
+    "extracted_at",
 )
 
 DATE_COLUMNS = ("start_date", "first_post_date", "last_update_date")
+TIMESTAMP_COLUMNS = ("extracted_at",)
 LIST_COLUMNS = ("phases", "conditions", "countries")
 
 UPSERT_SQL = f"""
@@ -79,6 +83,16 @@ def to_date(value):
     return date.fromisoformat(value)
 
 
+def to_timestamp(value):
+    """Convertit une date-heure ISO 8601 en datetime ; None reste None."""
+    if value is None:
+        return None
+    # "Z" n'est accepté par fromisoformat qu'à partir de Python 3.11
+    if value.endswith("Z"):
+        value = f"{value[:-1]}+00:00"
+    return datetime.fromisoformat(value)
+
+
 def study_to_row(study: dict) -> dict:
     """Prépare les paramètres SQL d'un essai validé."""
     row = {column: study.get(column) for column in COLUMNS}
@@ -88,6 +102,9 @@ def study_to_row(study: dict) -> dict:
 
     for column in DATE_COLUMNS:
         row[column] = to_date(row[column])
+
+    for column in TIMESTAMP_COLUMNS:
+        row[column] = to_timestamp(row[column])
 
     if not row["nct_id"]:
         raise ValueError("Essai sans nct_id.")
@@ -110,7 +127,8 @@ def build_dlq_message(raw_value, error) -> tuple[str, bytes]:
     original_message = (
         raw_value.decode("utf-8", errors="replace") if raw_value is not None else None
     )
-    correlation_id = str(uuid.uuid4())
+    # Même identifiant que le reste du run (repli : un nouvel uuid)
+    correlation_id = correlation_id_from_bytes(raw_value)
 
     dlq_message = {
         "original_message": original_message,
@@ -170,7 +188,8 @@ def handle_message(connection, producer, message):
 
         changed = upsert_study(connection, study)
         logger.info(
-            "Essai %s %s",
+            "[%s] Essai %s %s",
+            study.get("correlation_id"),
             study["nct_id"],
             "enregistré" if changed else "ignoré (version plus ancienne)",
         )
@@ -187,7 +206,7 @@ def handle_message(connection, producer, message):
         correlation_id, dlq_value = build_dlq_message(raw_value, error)
         key = message.key().decode("utf-8") if message.key() else correlation_id
         send_to_dlq(producer, key, dlq_value)
-        logger.error("Message envoyé vers %s : %s", TOPIC_DLQ, error)
+        logger.error("[%s] %s → %s : %s", correlation_id, key, TOPIC_DLQ, error)
 
 
 def run_loader(max_idle_seconds=None):

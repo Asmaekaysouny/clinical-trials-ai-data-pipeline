@@ -61,6 +61,22 @@ def test_study_to_row_requires_nct_id():
         study_to_row(valid_study(nct_id=None))
 
 
+def test_study_to_row_converts_extracted_at():
+    row = study_to_row(valid_study(correlation_id="run-123", extracted_at="2026-12-18T14:36:57Z"))
+
+    assert row["correlation_id"] == "run-123"
+    assert row["extracted_at"].isoformat() == "2026-12-18T14:36:57+00:00"
+
+
+def test_dlq_message_reuses_correlation_id():
+    raw = json.dumps(valid_study(correlation_id="run-123")).encode("utf-8")
+
+    correlation_id, value = build_dlq_message(raw, ValueError("boom"))
+
+    assert correlation_id == "run-123"
+    assert json.loads(value)["correlation_id"] == "run-123"
+
+
 def test_dlq_message_keeps_original_message():
     _, value = build_dlq_message(b"{bad json", ValueError("boom"))
 
@@ -109,6 +125,20 @@ def test_upsert_inserts_new_study(connection):
         date(2026, 11, 25),
         ["France"],
     )
+
+
+def test_upsert_stores_traceability(connection):
+    upsert_study(
+        connection,
+        valid_study(correlation_id="run-123", extracted_at="2026-12-18T14:36:57+00:00"),
+    )
+
+    correlation_id, extracted_at = connection.execute(
+        "SELECT correlation_id, extracted_at FROM studies"
+    ).fetchone()
+
+    assert correlation_id == "run-123"
+    assert extracted_at.isoformat() == "2026-12-18T14:36:57+00:00"
 
 
 def test_upsert_same_message_twice_creates_no_duplicate(connection):

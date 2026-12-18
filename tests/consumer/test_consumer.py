@@ -111,3 +111,34 @@ def test_run_consumer_stops_when_idle(monkeypatch):
 
     assert processed == 0
     assert consumer.closed
+
+
+def test_valid_message_keeps_correlation_id():
+    study = valid_message()
+    study["correlation_id"] = "run-123"
+
+    topic, key, value = process_message(json.dumps(study).encode("utf-8"))
+
+    assert topic == TOPIC_VALID
+    assert json.loads(value)["correlation_id"] == "run-123"
+
+
+def test_dlq_message_keeps_correlation_id():
+    study = valid_message()
+    study["correlation_id"] = "run-123"
+    del study["title"]
+
+    topic, key, value = process_message(json.dumps(study).encode("utf-8"))
+
+    assert topic == TOPIC_DLQ
+    assert json.loads(value)["correlation_id"] == "run-123"
+
+
+def test_dlq_message_without_correlation_id_gets_a_new_one():
+    topic, key, value = process_message(b"{invalid json")
+
+    result = json.loads(value)
+
+    assert topic == TOPIC_DLQ
+    assert result["correlation_id"]
+    assert key == result["correlation_id"]
