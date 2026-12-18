@@ -59,8 +59,8 @@ services:
     hostname: postgres
     container_name: postgres
     ports:
-      # 5433 côté PC : le port 5432 est souvent déjà pris par un autre Postgres local
-      - "5433:5432"
+      # 5434 côté PC : 5432 et 5433 sont souvent pris par un Postgres local (Windows ou autre projet)
+      - "5434:5432"
     environment:
       POSTGRES_DB: clinical_trials
       POSTGRES_USER: clinical
