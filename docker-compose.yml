@@ -43,15 +43,18 @@ services:
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
       AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "true"
-      _PIP_ADDITIONAL_REQUIREMENTS: "confluent-kafka==2.16.2"
+      _PIP_ADDITIONAL_REQUIREMENTS: "confluent-kafka==2.16.2 psycopg[binary]==3.3.10"
       KAFKA_BOOTSTRAP_SERVERS: "kafka:29092"
       PYTHONPATH: /opt/airflow/project
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
     volumes:
       - ./dags:/opt/airflow/dags
       - .:/opt/airflow/project
       - airflow_data:/opt/airflow
     depends_on:
       - kafka
+      - postgres
     command: standalone
 
   postgres:
